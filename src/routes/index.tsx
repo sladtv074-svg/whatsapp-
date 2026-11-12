@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
+import { replyInChat } from "@/lib/chat.functions";
 import {
   Archive, ArrowLeft, Camera, CheckCheck, ChevronRight, Lock, MessageSquarePlus, MessageSquareText,
   Mic, Moon, MoreVertical, Phone, Pin, Plus, Search, SendHorizontal, Smile, Sun, Users, Video, CircleDashed,
@@ -19,12 +20,12 @@ export const Route = createFileRoute("/")({
   component: Index,
 });
 
-type Msg = { text: string; time: string };
+type Msg = { text: string; time: string; me?: boolean };
 type Chat = { id: string; name: string; sub: string; preview: string; date?: string; pinned?: boolean; community?: boolean; video?: boolean; msgs: Msg[] };
 
 const initial: Chat[] = [
-  { id: "1", name: "WABetaInfo", sub: "tap here for group info", preview: "WABetaInfo", pinned: true, msgs: [{ text: "WABetaInfo", time: "8:45 AM" }] },
-  { id: "2", name: "WBI Group", sub: "WBI, You", preview: "WABetaInfo", msgs: [{ text: "WABetaInfo", time: "8:45 AM" }] },
+  { id: "1", name: "WABetaInfo", sub: "tap here for group info", preview: "WABetaInfo", pinned: true, msgs: [{ text: "WABetaInfo", time: "8:45 AM", me: true }] },
+  { id: "2", name: "WBI Group", sub: "WBI, You", preview: "WABetaInfo", msgs: [{ text: "WABetaInfo", time: "8:45 AM", me: true }] },
   { id: "3", name: "Community", sub: "Community", preview: "You updated the message timer", community: true, msgs: [] },
   { id: "4", name: "WBI", sub: "online", preview: "Video call", date: "9/12/23", video: true, msgs: [] },
 ];
@@ -43,13 +44,20 @@ function Index() {
   const [open, setOpen] = useState<string | null>(null);
   const [tab, setTab] = useState("Chats");
   const [draft, setDraft] = useState("");
+  const [typing, setTyping] = useState<string | null>(null);
   const chat = chats.find((c) => c.id === open);
 
-  const send = () => {
-    if (!draft.trim() || !chat) return;
-    const time = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-    setChats((cs) => cs.map((c) => (c.id === chat.id ? { ...c, preview: draft, msgs: [...c.msgs, { text: draft, time }] } : c)));
+  const now = () => new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const send = async () => {
+    if (!draft.trim() || !chat || typing) return;
+    const id = chat.id;
+    const msgs = [...chat.msgs, { text: draft, time: now(), me: true }];
+    setChats((cs) => cs.map((c) => (c.id === id ? { ...c, preview: draft, msgs } : c)));
     setDraft("");
+    setTyping(id);
+    const { text } = await replyInChat({ data: { chatId: id, history: msgs.slice(-20).map((m) => ({ role: m.me ? "user" as const : "assistant" as const, text: m.text })) } });
+    setChats((cs) => cs.map((c) => (c.id === id ? { ...c, preview: text, msgs: [...c.msgs, { text, time: now() }] } : c)));
+    setTyping(null);
   };
 
   const tabs = [
@@ -115,10 +123,11 @@ function Index() {
                 <span className="mx-auto rounded-md bg-pill px-2 py-1 text-xs">You created group "{chat.name}"</span>
                 <span className="mx-auto rounded-md bg-pill px-2 py-1 text-xs">Today</span>
                 {chat.msgs.map((m, i) => (
-                  <div key={i} className="ml-auto flex max-w-[80%] items-end gap-2 rounded-lg bg-bubble-out px-3 py-1.5">
-                    <span>{m.text}</span><span className="flex items-center gap-0.5 text-[10px] text-muted-foreground">{m.time}<CheckCheck size={12} /></span>
+                  <div key={i} className={`${m.me ? "ml-auto bg-bubble-out" : "mr-auto bg-bubble-in"} flex max-w-[80%] items-end gap-2 rounded-lg px-3 py-1.5`}>
+                    <span className="whitespace-pre-wrap">{m.text}</span><span className="flex shrink-0 items-center gap-0.5 text-[10px] text-muted-foreground">{m.time}{m.me && <CheckCheck size={12} />}</span>
                   </div>
                 ))}
+                {typing === chat.id && <div className="mr-auto rounded-lg bg-bubble-in px-3 py-1.5 text-sm italic text-muted-foreground">écrit…</div>}
               </main>
               <div className="flex items-center gap-2 bg-wallpaper p-2">
                 <div className="flex flex-1 items-center gap-3 rounded-full bg-bubble-in px-4 py-3 text-muted-foreground">
