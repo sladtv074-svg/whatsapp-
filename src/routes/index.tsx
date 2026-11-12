@@ -1,18 +1,19 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
-import { replyInChat } from "@/lib/chat.functions";
+import { useEffect, useRef, useState } from "react";
 import {
-  Archive, ArrowLeft, Camera, CheckCheck, ChevronRight, Lock, MessageSquarePlus, MessageSquareText,
-  Mic, Moon, MoreVertical, Phone, Pin, Plus, Search, SendHorizontal, Smile, Sun, Users, Video, CircleDashed,
+  ArrowLeft, Camera, CheckCheck, CircleDashed, FileText, Lock, MessageSquarePlus, MessageSquareText,
+  Mic, MicOff, Moon, Paperclip, Phone, PhoneOff, Pin, Search, SendHorizontal, Smile, Sparkles, Sun,
+  UserPlus, Users, X, Play,
 } from "lucide-react";
+import { replyInChat } from "@/lib/chat.functions";
 
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Chats — Messaging" },
-      { name: "description", content: "Chat with friends, groups and communities in light or dark mode." },
-      { property: "og:title", content: "Chats — Messaging" },
-      { property: "og:description", content: "Chat with friends, groups and communities in light or dark mode." },
+      { title: "Chats — Messagerie avec IA" },
+      { name: "description", content: "Discute et appelle des IA avec leur propre personnalité, en privé ou en groupe." },
+      { property: "og:title", content: "Chats — Messagerie avec IA" },
+      { property: "og:description", content: "Discute et appelle des IA avec leur propre personnalité, en privé ou en groupe." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -20,89 +21,200 @@ export const Route = createFileRoute("/")({
   component: Index,
 });
 
-type Msg = { text: string; time: string; me?: boolean };
-type Chat = { id: string; name: string; sub: string; preview: string; date?: string; pinned?: boolean; community?: boolean; video?: boolean; msgs: Msg[] };
+type Contact = { id: string; name: string; description: string };
+type Msg = { id: string; from: string; text: string; time: string; image?: string; file?: string };
+type Chat = { id: string; name: string; members: string[]; group: boolean; pinned?: boolean; msgs: Msg[] };
 
-const initial: Chat[] = [
-  { id: "1", name: "WABetaInfo", sub: "tap here for group info", preview: "WABetaInfo", pinned: true, msgs: [{ text: "WABetaInfo", time: "8:45 AM", me: true }] },
-  { id: "2", name: "WBI Group", sub: "WBI, You", preview: "WABetaInfo", msgs: [{ text: "WABetaInfo", time: "8:45 AM", me: true }] },
-  { id: "3", name: "Community", sub: "Community", preview: "You updated the message timer", community: true, msgs: [] },
-  { id: "4", name: "WBI", sub: "online", preview: "Video call", date: "9/12/23", video: true, msgs: [] },
+const META = "meta";
+const defaultContacts: Contact[] = [
+  { id: META, name: "Meta AI", description: "L'assistant IA officiel, serviable, précis et polyvalent. Tu aides pour tout : questions, idées, recettes, devoirs, traductions." },
+  { id: "tech", name: "WABetaInfo", description: "Expert passionné des nouveautés tech et des mises à jour d'applis, très informatif, adore les emojis 📱." },
+  { id: "pote", name: "Kevin", description: "Un pote très drôle qui chambre tout le monde, parle en argot, toujours décontracté 😂." },
+  { id: "pirate", name: "Capitaine Barbe", description: "Un pirate grincheux mais attachant qui parle comme un pirate (Arrr, moussaillon !) 🏴‍☠️." },
+  { id: "modo", name: "Modérateur", description: "Le modérateur sérieux et poli d'une communauté, formel, structuré et bienveillant." },
 ];
+const defaultChats: Chat[] = [
+  { id: "c-meta", name: "Meta AI", members: [META], group: false, pinned: true, msgs: [] },
+  { id: "c-group", name: "WBI Group", members: ["tech", "pote", "pirate"], group: true, msgs: [] },
+  { id: "c-tech", name: "WABetaInfo", members: ["tech"], group: false, msgs: [] },
+  { id: "c-pirate", name: "Capitaine Barbe", members: ["pirate"], group: false, msgs: [] },
+  { id: "c-modo", name: "Modérateur", members: ["modo"], group: false, msgs: [] },
+];
+const EMOJIS = "😀😂🤣😊😍😘😎🤔😴😭😡🥳🤯😱🙄😅👍👎👏🙏💪🔥❤️💔✨🎉💯😈👻💀🤖🐶🐱🍕🍔🍟☕🍺⚽🎮🎵📱💻🚗✈️🌍🌞🌧️🏴‍☠️".match(/\p{Extended_Pictographic}(\u200d\p{Extended_Pictographic}|\uFE0F)*/gu)!;
 
-function Avatar({ small }: { small?: boolean }) {
+const uid = () => Math.random().toString(36).slice(2, 10);
+const now = () => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+
+function Avatar({ name, small, meta }: { name: string; small?: boolean; meta?: boolean }) {
   return (
-    <div className={`${small ? "h-8 w-8 text-[10px]" : "h-12 w-12 text-sm"} flex shrink-0 items-center justify-center rounded-full bg-primary font-black text-primary-foreground`}>
-      WBI
+    <div className={`${small ? "h-9 w-9 text-xs" : "h-12 w-12 text-sm"} flex shrink-0 items-center justify-center rounded-full font-bold ${meta ? "bg-gradient-to-br from-primary via-accent to-secondary text-primary-foreground" : "bg-primary text-primary-foreground"}`}>
+      {meta ? <Sparkles size={small ? 16 : 20} /> : initials(name)}
     </div>
   );
 }
 
+function resizeImage(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const s = Math.min(1, 800 / Math.max(img.width, img.height));
+      const c = document.createElement("canvas");
+      c.width = img.width * s; c.height = img.height * s;
+      c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
+      resolve(c.toDataURL("image/jpeg", 0.8));
+    };
+    img.onerror = reject;
+    img.src = URL.createObjectURL(file);
+  });
+}
+
 function Index() {
   const [dark, setDark] = useState(false);
-  const [chats, setChats] = useState(initial);
+  const [contacts, setContacts] = useState(defaultContacts);
+  const [chats, setChats] = useState(defaultChats);
+  const [loaded, setLoaded] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const [tab, setTab] = useState("Chats");
   const [draft, setDraft] = useState("");
   const [typing, setTyping] = useState<string | null>(null);
-  const chat = chats.find((c) => c.id === open);
+  const [showEmoji, setShowEmoji] = useState(false);
+  const [modal, setModal] = useState<null | "contact" | "group">(null);
+  const [callChat, setCallChat] = useState<string | null>(null);
+  const chatsRef = useRef(chats);
+  chatsRef.current = chats;
+  const cameraRef = useRef<HTMLInputElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const endRef = useRef<HTMLDivElement>(null);
 
-  const now = () => new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  const send = async () => {
-    if (!draft.trim() || !chat || typing) return;
-    const id = chat.id;
-    const msgs = [...chat.msgs, { text: draft, time: now(), me: true }];
-    setChats((cs) => cs.map((c) => (c.id === id ? { ...c, preview: draft, msgs } : c)));
-    setDraft("");
-    setTyping(id);
-    const { text } = await replyInChat({ data: { chatId: id, history: msgs.slice(-20).map((m) => ({ role: m.me ? "user" as const : "assistant" as const, text: m.text })) } });
-    setChats((cs) => cs.map((c) => (c.id === id ? { ...c, preview: text, msgs: [...c.msgs, { text, time: now() }] } : c)));
+  useEffect(() => {
+    try {
+      const s = JSON.parse(localStorage.getItem("ai-chats-v2") || "null");
+      if (s) { setContacts(s.contacts); setChats(s.chats); setDark(!!s.dark); }
+    } catch { /* ignore */ }
+    setLoaded(true);
+  }, []);
+  useEffect(() => {
+    if (!loaded) return;
+    try { localStorage.setItem("ai-chats-v2", JSON.stringify({ contacts, chats, dark })); }
+    catch { localStorage.setItem("ai-chats-v2", JSON.stringify({ contacts, chats: chats.map((c) => ({ ...c, msgs: c.msgs.map((m) => ({ ...m, image: undefined })) })), dark })); }
+  }, [contacts, chats, dark, loaded]);
+
+  const chat = chats.find((c) => c.id === open);
+  const contactOf = (id: string) => contacts.find((c) => c.id === id);
+  const nameOf = (id: string) => (id === "me" ? "Moi" : contactOf(id)?.name ?? "?");
+  useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [chat?.msgs.length, typing]);
+
+  const addMsg = (chatId: string, m: Msg) =>
+    setChats((cs) => {
+      const next = cs.map((c) => (c.id === chatId ? { ...c, msgs: [...c.msgs, m] } : c));
+      chatsRef.current = next;
+      return next;
+    });
+
+  const aiReply = async (chatId: string, memberId: string, call = false) => {
+    const c = chatsRef.current.find((x) => x.id === chatId)!;
+    const p = contactOf(memberId);
+    if (!p) return "";
+    setTyping(`${chatId}:${p.name}`);
+    const { text } = await replyInChat({
+      data: {
+        persona: { name: p.name, description: p.description },
+        chatName: c.name, isGroup: c.group, call,
+        history: c.msgs.slice(-30).map((m) => ({
+          name: nameOf(m.from), self: m.from === memberId,
+          text: m.file ? `${m.text} [pièce jointe : ${m.file}]`.trim() : m.text, image: m.image,
+        })),
+      },
+    });
+    addMsg(chatId, { id: uid(), from: memberId, text, time: now() });
     setTyping(null);
+    return text;
   };
 
-  const tabs = [
-    { n: "Chats", i: MessageSquareText }, { n: "Updates", i: CircleDashed },
-    { n: "Communities", i: Users }, { n: "Calls", i: Phone },
-  ];
+  const runRound = async (chatId: string, call = false) => {
+    const c = chatsRef.current.find((x) => x.id === chatId)!;
+    const order = [...c.members].sort(() => Math.random() - 0.5);
+    const replies: { id: string; text: string }[] = [];
+    for (const id of c.group ? order : order.slice(0, 1)) replies.push({ id, text: await aiReply(chatId, id, call) });
+    return replies;
+  };
+
+  const sendMsg = async (m: Partial<Msg>) => {
+    if (!chat || typing) return;
+    addMsg(chat.id, { id: uid(), from: "me", text: "", time: now(), ...m });
+    setShowEmoji(false);
+    await runRound(chat.id);
+  };
+  const send = () => { if (draft.trim()) { const t = draft; setDraft(""); sendMsg({ text: t }); } };
+
+  const onImage = async (f?: File) => {
+    if (!f) return;
+    if (f.type.startsWith("image/")) sendMsg({ text: draft, image: await resizeImage(f) });
+    else sendMsg({ text: draft, file: f.name });
+    setDraft("");
+  };
+
+  const lastMsg = (c: Chat) => c.msgs[c.msgs.length - 1];
+  const tabs = [{ n: "Chats", i: MessageSquareText }, { n: "Updates", i: CircleDashed }, { n: "Communities", i: Users }, { n: "Calls", i: Phone }];
+  const isMeta = (c: Chat) => !c.group && c.members[0] === META;
 
   return (
     <div className={dark ? "dark" : ""}>
       <div className="flex min-h-screen justify-center bg-muted">
-        <div className="relative flex h-screen w-full max-w-md flex-col bg-background text-foreground shadow-xl">
+        <div className="relative flex h-screen w-full max-w-md flex-col overflow-hidden bg-background text-foreground shadow-xl">
           {!chat ? (
             <>
               <header className="flex items-center justify-between px-4 py-3">
                 <h1 className="text-2xl font-semibold text-brand-text">{tab === "Chats" ? "WhatsApp" : tab}</h1>
                 <div className="flex items-center gap-5">
-                  <button aria-label="Toggle theme" onClick={() => setDark(!dark)}>{dark ? <Sun size={20} /> : <Moon size={20} />}</button>
-                  <Camera size={20} /><Search size={20} /><Avatar small />
+                  <button aria-label="Changer de thème" onClick={() => setDark(!dark)}>{dark ? <Sun size={20} /> : <Moon size={20} />}</button>
+                  <button aria-label="Ajouter un contact" onClick={() => setModal("contact")}><UserPlus size={20} /></button>
+                  <button aria-label="Nouveau groupe" onClick={() => setModal("group")}><Users size={20} /></button>
+                  <Search size={20} />
                 </div>
               </header>
-              <main className="flex-1 overflow-y-auto">
-                {tab === "Chats" ? (
+              <main className="flex-1 overflow-y-auto pb-20">
+                {tab === "Calls" ? (
                   <>
-                    <div className="flex items-center gap-6 px-6 py-3 font-medium"><Archive size={20} /> Archived</div>
+                    <p className="px-4 py-2 text-sm font-medium text-muted-foreground">Appeler une IA</p>
                     {chats.map((c) => (
-                      <button key={c.id} onClick={() => setOpen(c.id)} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-muted">
-                        <Avatar />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex justify-between"><span className="font-medium">{c.name}</span>{c.date && <span className="text-xs text-muted-foreground">{c.date}</span>}{c.community && <ChevronRight size={18} />}</div>
-                          <div className="flex items-center gap-1 truncate text-sm text-muted-foreground">
-                            {c.community ? <><span className="font-medium text-foreground/80">Community</span> {c.preview}</> :
-                              c.video ? <><Video size={14} /> {c.preview}</> : <><CheckCheck size={14} /> You: {c.preview}</>}
-                            {c.pinned && <Pin size={14} className="ml-auto" />}
-                          </div>
-                        </div>
-                      </button>
+                      <div key={c.id} className="flex items-center gap-3 px-4 py-3">
+                        <Avatar name={c.name} meta={isMeta(c)} />
+                        <div className="flex-1"><div className="font-medium">{c.name}</div><div className="text-sm text-muted-foreground">{c.group ? `${c.members.length} membres` : "Appel vocal"}</div></div>
+                        <button aria-label={`Appeler ${c.name}`} onClick={() => setCallChat(c.id)} className="rounded-full p-2 text-primary hover:bg-muted"><Phone size={22} /></button>
+                      </div>
                     ))}
+                  </>
+                ) : tab === "Chats" ? (
+                  <>
+                    {[...chats].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned)).map((c) => {
+                      const l = lastMsg(c);
+                      return (
+                        <button key={c.id} onClick={() => setOpen(c.id)} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-muted">
+                          <Avatar name={c.name} meta={isMeta(c)} />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex justify-between gap-2"><span className="truncate font-medium">{c.name}</span>{l && <span className="text-xs text-muted-foreground">{l.time}</span>}</div>
+                            <div className="flex items-center gap-1 text-sm text-muted-foreground">
+                              {l?.from === "me" && <CheckCheck size={14} className="shrink-0" />}
+                              <span className="truncate">
+                                {!l ? (c.group ? c.members.map(nameOf).join(", ") : isMeta(c) ? "Pose-moi n'importe quelle question ✨" : "Dis bonjour 👋") :
+                                  `${l.from === "me" ? "Vous" : c.group ? nameOf(l.from) : ""}${l.from === "me" || c.group ? ": " : ""}${l.image ? "📷 Photo " : l.file ? "📎 " + l.file + " " : ""}${l.text}`}
+                              </span>
+                              {c.pinned && <Pin size={14} className="ml-auto shrink-0" />}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
                     <p className="flex items-center justify-center gap-1 py-4 text-xs text-muted-foreground">
-                      <Lock size={12} /> Your personal messages are <span className="text-primary">end-to-end encrypted</span>
+                      <Lock size={12} /> Vos messages personnels sont <span className="text-primary">chiffrés de bout en bout</span>
                     </p>
                   </>
-                ) : <p className="p-8 text-center text-muted-foreground">Nothing here yet.</p>}
+                ) : <p className="p-8 text-center text-muted-foreground">Rien ici pour l'instant.</p>}
               </main>
-              <button aria-label="New chat" className="absolute bottom-24 right-4 rounded-2xl bg-primary p-4 text-primary-foreground shadow-lg"><MessageSquarePlus size={22} /></button>
-              <nav className="flex justify-around border-t bg-card py-2">
+              <button aria-label="Ajouter un contact" onClick={() => setModal("contact")} className="absolute bottom-24 right-4 rounded-2xl bg-primary p-4 text-primary-foreground shadow-lg"><MessageSquarePlus size={22} /></button>
+              <nav className="absolute inset-x-0 bottom-0 flex justify-around border-t bg-card py-2">
                 {tabs.map(({ n, i: I }) => (
                   <button key={n} onClick={() => setTab(n)} className="flex flex-col items-center gap-1 text-xs font-medium">
                     <span className={`rounded-full px-5 py-1 ${tab === n ? "bg-secondary text-secondary-foreground" : ""}`}><I size={20} /></span>{n}
@@ -113,33 +225,216 @@ function Index() {
           ) : (
             <>
               <header className="flex items-center gap-2 bg-card px-2 py-2">
-                <button aria-label="Back" onClick={() => setOpen(null)}><ArrowLeft size={22} /></button>
-                <Avatar small />
-                <div className="flex-1"><div className="font-medium">{chat.name}</div><div className="text-xs text-muted-foreground">{chat.sub}</div></div>
-                <div className="flex gap-5 pr-2"><Video size={20} /><Phone size={20} /><MoreVertical size={20} /></div>
+                <button aria-label="Retour" onClick={() => setOpen(null)}><ArrowLeft size={22} /></button>
+                <Avatar name={chat.name} small meta={isMeta(chat)} />
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-medium">{chat.name}</div>
+                  <div className="truncate text-xs text-muted-foreground">
+                    {typing?.startsWith(chat.id + ":") ? `${typing.split(":")[1]} écrit…` : chat.group ? ["Vous", ...chat.members.map(nameOf)].join(", ") : "en ligne"}
+                  </div>
+                </div>
+                <div className="flex gap-4 pr-2">
+                  {chat.group && <button aria-label="Laisser les IA discuter" title="Laisser les IA discuter entre elles" disabled={!!typing} onClick={() => runRound(chat.id)} className="disabled:opacity-40"><Play size={20} /></button>}
+                  <button aria-label="Appel vocal" onClick={() => setCallChat(chat.id)}><Phone size={20} /></button>
+                </div>
               </header>
               <main className="flex flex-1 flex-col gap-2 overflow-y-auto bg-wallpaper p-3">
-                <span className="mx-auto rounded-md bg-pill px-2 py-1 text-xs">May 2, 2023</span>
-                <span className="mx-auto rounded-md bg-pill px-2 py-1 text-xs">You created group "{chat.name}"</span>
-                <span className="mx-auto rounded-md bg-pill px-2 py-1 text-xs">Today</span>
-                {chat.msgs.map((m, i) => (
-                  <div key={i} className={`${m.me ? "ml-auto bg-bubble-out" : "mr-auto bg-bubble-in"} flex max-w-[80%] items-end gap-2 rounded-lg px-3 py-1.5`}>
-                    <span className="whitespace-pre-wrap">{m.text}</span><span className="flex shrink-0 items-center gap-0.5 text-[10px] text-muted-foreground">{m.time}{m.me && <CheckCheck size={12} />}</span>
-                  </div>
-                ))}
-                {typing === chat.id && <div className="mr-auto rounded-lg bg-bubble-in px-3 py-1.5 text-sm italic text-muted-foreground">écrit…</div>}
+                <span className="mx-auto rounded-md bg-pill px-2 py-1 text-xs">Aujourd'hui</span>
+                {chat.group && <span className="mx-auto rounded-md bg-pill px-2 py-1 text-center text-xs">Groupe avec {chat.members.map(nameOf).join(", ")}. Appuie sur ▶ pour qu'elles discutent entre elles.</span>}
+                {chat.msgs.map((m) => {
+                  const me = m.from === "me";
+                  return (
+                    <div key={m.id} className={`${me ? "ml-auto bg-bubble-out" : "mr-auto bg-bubble-in"} max-w-[80%] rounded-lg px-2 py-1.5 shadow-sm`}>
+                      {!me && chat.group && <div className="px-1 text-xs font-semibold text-primary">{nameOf(m.from)}</div>}
+                      {m.image && <img src={m.image} alt="Photo envoyée" className="mb-1 max-h-72 rounded-md" />}
+                      {m.file && <div className="mb-1 flex items-center gap-2 rounded-md bg-muted px-3 py-2 text-sm"><FileText size={18} /> {m.file}</div>}
+                      <div className="flex items-end gap-2 px-1">
+                        <span className="whitespace-pre-wrap break-words">{m.text}</span>
+                        <span className="ml-auto flex shrink-0 items-center gap-0.5 text-[10px] text-muted-foreground">{m.time}{me && <CheckCheck size={12} />}</span>
+                      </div>
+                    </div>
+                  );
+                })}
+                {typing?.startsWith(chat.id + ":") && <div className="mr-auto rounded-lg bg-bubble-in px-3 py-1.5 text-sm italic text-muted-foreground">{typing.split(":")[1]} écrit…</div>}
+                <div ref={endRef} />
               </main>
+              {showEmoji && (
+                <div className="grid max-h-48 grid-cols-8 gap-1 overflow-y-auto border-t bg-card p-2 text-2xl">
+                  {EMOJIS.map((e) => <button key={e} onClick={() => setDraft((d) => d + e)} className="rounded hover:bg-muted">{e}</button>)}
+                </div>
+              )}
               <div className="flex items-center gap-2 bg-wallpaper p-2">
                 <div className="flex flex-1 items-center gap-3 rounded-full bg-bubble-in px-4 py-3 text-muted-foreground">
-                  <Plus size={20} />
-                  <input value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === "Enter" && send()} placeholder="Message" className="flex-1 bg-transparent text-foreground outline-none" />
-                  <Smile size={20} /><Camera size={20} />
+                  <button aria-label="Emojis" onClick={() => setShowEmoji(!showEmoji)}><Smile size={20} /></button>
+                  <input value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === "Enter" && send()} placeholder="Message" className="min-w-0 flex-1 bg-transparent text-foreground outline-none" />
+                  <button aria-label="Pièce jointe" onClick={() => fileRef.current?.click()}><Paperclip size={20} /></button>
+                  <button aria-label="Prendre une photo" onClick={() => cameraRef.current?.click()}><Camera size={20} /></button>
                 </div>
-                <button aria-label="Send" onClick={send} className="rounded-full bg-primary p-3 text-primary-foreground">{draft ? <SendHorizontal size={20} /> : <Mic size={20} />}</button>
+                <button aria-label="Envoyer" onClick={send} disabled={!!typing} className="rounded-full bg-primary p-3 text-primary-foreground disabled:opacity-60"><SendHorizontal size={20} /></button>
+                <input ref={cameraRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { onImage(e.target.files?.[0]); e.target.value = ""; }} />
+                <input ref={fileRef} type="file" hidden onChange={(e) => { onImage(e.target.files?.[0]); e.target.value = ""; }} />
               </div>
             </>
           )}
+
+          {modal && (
+            <NewModal
+              kind={modal} contacts={contacts} onClose={() => setModal(null)}
+              onContact={(name, description) => {
+                const id = uid(), cid = uid();
+                setContacts((cs) => [...cs, { id, name, description }]);
+                setChats((cs) => [...cs, { id: cid, name, members: [id], group: false, msgs: [] }]);
+                setModal(null); setTab("Chats"); setOpen(cid);
+              }}
+              onGroup={(name, members) => {
+                const cid = uid();
+                setChats((cs) => [...cs, { id: cid, name, members, group: true, msgs: [] }]);
+                setModal(null); setTab("Chats"); setOpen(cid);
+              }}
+            />
+          )}
+          {callChat && (
+            <CallScreen
+              chat={chats.find((c) => c.id === callChat)!} nameOf={nameOf}
+              onUserSpeech={(t) => addMsg(callChat, { id: uid(), from: "me", text: "🎙️ " + t, time: now() })}
+              runRound={(call) => runRound(callChat, call)}
+              onEnd={() => setCallChat(null)}
+            />
+          )}
         </div>
+      </div>
+    </div>
+  );
+}
+
+function NewModal({ kind, contacts, onClose, onContact, onGroup }: {
+  kind: "contact" | "group"; contacts: Contact[]; onClose: () => void;
+  onContact: (n: string, d: string) => void; onGroup: (n: string, m: string[]) => void;
+}) {
+  const [name, setName] = useState("");
+  const [desc, setDesc] = useState("");
+  const [sel, setSel] = useState<string[]>([]);
+  const ok = name.trim() && (kind === "contact" ? desc.trim() : sel.length >= 1);
+  return (
+    <div className="absolute inset-0 z-20 flex items-end bg-foreground/40 sm:items-center">
+      <div className="w-full rounded-t-2xl bg-card p-5 sm:m-4 sm:rounded-2xl">
+        <div className="mb-4 flex items-center justify-between">
+          <h2 className="text-lg font-semibold">{kind === "contact" ? "Ajouter une personne" : "Nouveau groupe"}</h2>
+          <button aria-label="Fermer" onClick={onClose}><X size={20} /></button>
+        </div>
+        <label className="text-sm font-medium">{kind === "contact" ? "Nom" : "Nom du groupe"}</label>
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder={kind === "contact" ? "Ex : Mamie Jeanne" : "Ex : Les potes"} className="mb-3 mt-1 w-full rounded-lg border bg-background px-3 py-2 outline-none focus:ring-2 focus:ring-ring" />
+        {kind === "contact" ? (
+          <>
+            <label className="text-sm font-medium">Description (sa personnalité)</label>
+            <textarea value={desc} onChange={(e) => setDesc(e.target.value)} rows={4} placeholder="Ex : Une grand-mère adorable qui adore cuisiner et donne plein de conseils" className="mt-1 w-full rounded-lg border bg-background px-3 py-2 outline-none focus:ring-2 focus:ring-ring" />
+          </>
+        ) : (
+          <>
+            <p className="text-sm font-medium">Membres IA</p>
+            <div className="mt-1 max-h-56 overflow-y-auto">
+              {contacts.map((c) => (
+                <label key={c.id} className="flex items-center gap-3 rounded-lg px-2 py-2 hover:bg-muted">
+                  <input type="checkbox" checked={sel.includes(c.id)} onChange={(e) => setSel((s) => (e.target.checked ? [...s, c.id] : s.filter((x) => x !== c.id)))} className="accent-primary" />
+                  {c.name}
+                </label>
+              ))}
+            </div>
+          </>
+        )}
+        <button disabled={!ok} onClick={() => (kind === "contact" ? onContact(name.trim(), desc.trim()) : onGroup(name.trim(), sel))} className="mt-4 w-full rounded-full bg-primary py-3 font-medium text-primary-foreground disabled:opacity-50">
+          {kind === "contact" ? "Ajouter" : "Créer le groupe"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+type SR = { lang: string; interimResults: boolean; continuous: boolean; start(): void; stop(): void; abort(): void; onresult: ((e: { results: { 0: { transcript: string } }[] }) => void) | null; onend: (() => void) | null; onerror: (() => void) | null };
+
+function CallScreen({ chat, nameOf, onUserSpeech, runRound, onEnd }: {
+  chat: Chat; nameOf: (id: string) => string; onUserSpeech: (t: string) => void;
+  runRound: (call: boolean) => Promise<{ id: string; text: string }[]>; onEnd: () => void;
+}) {
+  const [status, setStatus] = useState("Appel en cours…");
+  const [secs, setSecs] = useState(0);
+  const [muted, setMuted] = useState(false);
+  const [speaker, setSpeaker] = useState<string | null>(null);
+  const [supported, setSupported] = useState(true);
+  const active = useRef(true);
+  const mutedRef = useRef(false);
+  mutedRef.current = muted;
+  const recRef = useRef<SR | null>(null);
+
+  const speak = (text: string, id: string) =>
+    new Promise<void>((resolve) => {
+      const u = new SpeechSynthesisUtterance(text.replace(/\p{Extended_Pictographic}/gu, ""));
+      u.lang = "fr-FR";
+      let h = 0; for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) % 997;
+      const voices = speechSynthesis.getVoices().filter((v) => v.lang.startsWith("fr"));
+      if (voices.length) u.voice = voices[h % voices.length];
+      u.pitch = 0.6 + (h % 9) / 10; u.rate = 0.95 + (h % 3) / 10;
+      u.onend = () => resolve(); u.onerror = () => resolve();
+      speechSynthesis.speak(u);
+    });
+
+  const listen = () => {
+    if (!active.current || mutedRef.current || !recRef.current) return;
+    setStatus("Je t'écoute…"); setSpeaker(null);
+    try { recRef.current.start(); } catch { /* already started */ }
+  };
+
+  useEffect(() => {
+    const t = setInterval(() => setSecs((s) => s + 1), 1000);
+    const W = window as unknown as { SpeechRecognition?: new () => SR; webkitSpeechRecognition?: new () => SR };
+    const Ctor = W.SpeechRecognition || W.webkitSpeechRecognition;
+    if (!Ctor || !("speechSynthesis" in window)) { setSupported(false); setStatus("Ton navigateur ne gère pas les appels vocaux (essaie Chrome)."); return () => clearInterval(t); }
+    const rec = new Ctor();
+    rec.lang = "fr-FR"; rec.interimResults = false; rec.continuous = false;
+    let heard = false;
+    rec.onresult = async (e) => {
+      heard = true;
+      const text = e.results[0][0].transcript;
+      onUserSpeech(text);
+      setStatus("Réfléchit…");
+      for (const r of await runRound(true)) {
+        if (!active.current) return;
+        setSpeaker(nameOf(r.id)); setStatus(r.text);
+        await speak(r.text, r.id);
+      }
+      listen();
+    };
+    rec.onend = () => { if (!heard) setTimeout(listen, 300); heard = false; };
+    rec.onerror = () => {};
+    recRef.current = rec;
+    (async () => {
+      setStatus("Ça sonne…");
+      await new Promise((r) => setTimeout(r, 1200));
+      const first = chat.members[0];
+      const hello = `Allô ? Oui c'est ${nameOf(first)} !`;
+      setSpeaker(nameOf(first)); setStatus(hello);
+      await speak(hello, first);
+      listen();
+    })();
+    return () => { active.current = false; clearInterval(t); rec.abort(); speechSynthesis.cancel(); };
+  }, []);
+
+  useEffect(() => { if (muted) recRef.current?.abort(); else if (supported) listen(); }, [muted]);
+
+  return (
+    <div className="absolute inset-0 z-30 flex flex-col items-center justify-between bg-gradient-to-b from-secondary to-background p-8 text-foreground">
+      <div className="mt-10 flex flex-col items-center gap-3 text-center">
+        <div className={`rounded-full p-1 ${speaker ? "animate-pulse ring-4 ring-primary" : ""}`}><Avatar name={chat.name} /></div>
+        <h2 className="text-2xl font-semibold">{chat.name}</h2>
+        <p className="text-sm text-muted-foreground">{String(Math.floor(secs / 60)).padStart(2, "0")}:{String(secs % 60).padStart(2, "0")}</p>
+      </div>
+      <div className="max-w-sm text-center">
+        {speaker && <p className="text-sm font-semibold text-primary">{speaker}</p>}
+        <p className="text-lg">{status}</p>
+      </div>
+      <div className="flex gap-8">
+        <button aria-label={muted ? "Réactiver le micro" : "Couper le micro"} onClick={() => setMuted(!muted)} className="rounded-full bg-muted p-5">{muted ? <MicOff size={26} /> : <Mic size={26} />}</button>
+        <button aria-label="Raccrocher" onClick={onEnd} className="rounded-full bg-destructive p-5 text-destructive-foreground"><PhoneOff size={26} /></button>
       </div>
     </div>
   );

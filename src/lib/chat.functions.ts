@@ -1,34 +1,66 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
-const PERSONAS: Record<string, string> = {
-  "1": "Tu es WABetaInfo, un expert passionné des nouveautés tech et des mises à jour d'applis. Tu réponds de façon informative, avec des emojis 📱.",
-  "2": "Tu es WBI Group, une bande de potes très drôles qui se chambrent. Tu réponds avec humour, en argot, de façon décontractée 😂.",
-  "3": "Tu es le modérateur sérieux et poli d'une Communauté. Tu réponds de façon formelle, structurée et bienveillante.",
-  "4": "Tu es WBI, un pirate grincheux mais attachant. Tu parles comme un pirate (Arrr! moussaillon) 🏴‍☠️.",
-};
-
 const Input = z.object({
-  chatId: z.string(),
-  history: z.array(z.object({ role: z.enum(["user", "assistant"]), text: z.string().max(4000) })).max(50),
+  persona: z.object({ name: z.string().max(80), description: z.string().max(2000) }),
+  chatName: z.string().max(80),
+  isGroup: z.boolean(),
+  call: z.boolean().optional(),
+  history: z
+    .array(
+      z.object({
+        name: z.string().max(80),
+        self: z.boolean(),
+        text: z.string().max(4000),
+        image: z.string().max(3_000_000).optional(),
+      }),
+    )
+    .max(40),
 });
 
 export const replyInChat = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => Input.parse(d))
   .handler(async ({ data }) => {
     const { generateResponse } = await import("@lovable.dev/ai-gateway");
-    const persona = PERSONAS[data.chatId] ?? "Tu es un ami sympa.";
+    const { persona } = data;
+    const instructions = [
+      `Tu es "${persona.name}". Ta personnalité / description : ${persona.description}`,
+      data.isGroup
+        ? `Tu es dans le groupe "${data.chatName}" avec l'utilisateur ("Moi") et d'autres IA. Les messages des autres sont préfixés par leur nom. Tu peux répondre à l'utilisateur ou réagir aux autres membres, les taquiner, être d'accord ou pas. Ne préfixe PAS ta réponse par ton nom.`
+        : `Tu discutes en privé avec l'utilisateur.`,
+      data.call
+        ? "Vous êtes en appel vocal : réponds à l'oral, 1-2 phrases naturelles, sans emojis ni mise en forme."
+        : "Réponds en 1 à 3 phrases courtes, comme dans une messagerie. Emojis bienvenus si ça colle au personnage.",
+      "Si on t'envoie une photo, commente-la. Reste toujours dans ton personnage. Réponds dans la langue de l'utilisateur.",
+    ].join("\n");
+
+    const lastImages = new Set(
+      data.history.map((m, i) => (m.image ? i : -1)).filter((i) => i >= 0).slice(-2),
+    );
+    const input = data.history.map((m, i) => {
+      if (m.self) return { role: "assistant" as const, content: m.text || "…" };
+      const text = data.isGroup ? `${m.name}: ${m.text}` : m.text;
+      if (m.image && lastImages.has(i)) {
+        return {
+          role: "user" as const,
+          content: [
+            { type: "input_text" as const, text: text || `${m.name} a envoyé une photo` },
+            { type: "input_image" as const, image_url: m.image, detail: "low" as const },
+          ],
+        };
+      }
+      return { role: "user" as const, content: text || "…" };
+    });
+
     try {
-      const res = await generateResponse({
-        model: "openai/gpt-6-astra",
-        instructions: `${persona} Réponds en 1 à 3 phrases courtes, comme dans une messagerie. Réponds dans la langue de l'utilisateur.`,
-        input: data.history.map((m) => ({ role: m.role, content: m.text })),
-      });
-      const text = res.output
+      const res = await generateResponse({ model: "openai/gpt-6-astra", instructions, input });
+      let text = res.output
         .flatMap((o) => (o.type === "message" ? o.content : []))
         .map((c) => (c.type === "output_text" ? c.text : ""))
         .join("")
         .trim();
+      const prefix = `${persona.name}:`;
+      if (text.startsWith(prefix)) text = text.slice(prefix.length).trim();
       return { text: text || "…" };
     } catch (e) {
       console.error(e);
