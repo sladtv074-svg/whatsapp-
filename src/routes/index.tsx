@@ -372,7 +372,7 @@ function CallScreen({ chat, nameOf, onUserSpeech, runRound, onEnd }: {
       u.lang = "fr-FR";
       let h = 0; for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) % 997;
       const voices = speechSynthesis.getVoices().filter((v) => v.lang.startsWith("fr"));
-      if (voices.length) u.voice = voices[h % voices.length];
+      u.voice = voices[h % voices.length] ?? null;
       u.pitch = 0.6 + (h % 9) / 10; u.rate = 0.95 + (h % 3) / 10;
       u.onend = () => resolve(); u.onerror = () => resolve();
       speechSynthesis.speak(u);
@@ -394,7 +394,7 @@ function CallScreen({ chat, nameOf, onUserSpeech, runRound, onEnd }: {
     let heard = false;
     rec.onresult = async (e) => {
       heard = true;
-      const text = e.results[0][0].transcript;
+      const text = e.results[0]?.[0].transcript ?? "";
       onUserSpeech(text);
       setStatus("Réfléchit…");
       for (const r of await runRound(true)) {
@@ -410,7 +410,7 @@ function CallScreen({ chat, nameOf, onUserSpeech, runRound, onEnd }: {
     (async () => {
       setStatus("Ça sonne…");
       await new Promise((r) => setTimeout(r, 1200));
-      const first = chat.members[0];
+      const first = chat.members[0] ?? "";
       const hello = `Allô ? Oui c'est ${nameOf(first)} !`;
       setSpeaker(nameOf(first)); setStatus(hello);
       await speak(hello, first);
