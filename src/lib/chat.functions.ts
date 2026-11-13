@@ -53,12 +53,31 @@ export const replyInChat = createServerFn({ method: "POST" })
     });
 
     try {
-      const res = await generateResponse({ model: "openai/gpt-6-astra", instructions, input });
-      let text = res.output
-        .flatMap((o) => (o.type === "message" ? o.content : []))
-        .map((c) => (c.type === "output_text" ? c.text : ""))
-        .join("")
-        .trim();
+      let text = "";
+      const openaiKey = process.env["OPENAI_API_KEY"];
+      if (openaiKey) {
+        const r = await fetch("https://api.openai.com/v1/responses", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${openaiKey}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ model: "gpt-4o-mini", instructions, input }),
+        });
+        if (!r.ok) throw new Error(`OpenAI ${r.status}: ${await r.text()}`);
+        const j = (await r.json()) as {
+          output?: { type: string; content?: { type: string; text?: string }[] }[];
+        };
+        text = (j.output ?? [])
+          .flatMap((o) => (o.type === "message" ? (o.content ?? []) : []))
+          .map((c) => (c.type === "output_text" ? (c.text ?? "") : ""))
+          .join("")
+          .trim();
+      } else {
+        const res = await generateResponse({ model: "openai/gpt-6-astra", instructions, input });
+        text = res.output
+          .flatMap((o) => (o.type === "message" ? o.content : []))
+          .map((c) => (c.type === "output_text" ? c.text : ""))
+          .join("")
+          .trim();
+      }
       const prefix = `${persona.name}:`;
       if (text.startsWith(prefix)) text = text.slice(prefix.length).trim();
       return { text: text || "…" };
