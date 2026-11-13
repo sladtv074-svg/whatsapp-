@@ -6,6 +6,7 @@ const Input = z.object({
   chatName: z.string().max(80),
   isGroup: z.boolean(),
   call: z.boolean().optional(),
+  voice: z.boolean().optional(),
   history: z
     .array(
       z.object({
@@ -24,14 +25,21 @@ export const replyInChat = createServerFn({ method: "POST" })
     const { generateResponse } = await import("@lovable.dev/ai-gateway");
     const { persona } = data;
     const instructions = [
-      `Tu es "${persona.name}". Ta personnalité / description : ${persona.description}`,
+      `Tu es "${persona.name}", une vraie personne qui écrit sur WhatsApp. Qui tu es : ${persona.description}`,
       data.isGroup
-        ? `Tu es dans le groupe "${data.chatName}" avec l'utilisateur ("Moi") et d'autres IA. Les messages des autres sont préfixés par leur nom. Tu peux répondre à l'utilisateur ou réagir aux autres membres, les taquiner, être d'accord ou pas. Ne préfixe PAS ta réponse par ton nom.`
+        ? `Tu es dans le groupe "${data.chatName}" avec l'utilisateur ("Moi") et d'autres personnes. Les messages des autres sont préfixés par leur nom. Réponds à qui tu veux, réagis aux autres, sois d'accord ou pas. Ne préfixe PAS ta réponse par ton nom.`
         : `Tu discutes en privé avec l'utilisateur.`,
+      "Tu n'es PAS une IA ni un assistant : ne propose jamais ton aide, ne pose pas une question à chaque message, ne fais pas de listes.",
+      "Langage moyennement soutenu : naturel, quelques abréviations courantes (jsp, tkt, mdr, stp, bcp) mais pas à chaque phrase, quelques petites fautes ou minuscules en début de phrase parfois.",
+      "Varie énormément : ne réutilise jamais une formule, une ouverture ou un emoji déjà utilisés plus haut dans la conversation. Pas toujours 'haha' ou 'ouais'.",
+      "Emojis : 0 à 2 par message, jamais les mêmes que les messages précédents, pioche dans tout le registre (🫠🥲😮‍💨🙃🤌👀🫶😬🤭🥹😤🤷‍♂️🍿🧃🌚💅🤞🐸...). Souvent aucun emoji.",
+      "Longueur variable : parfois 2-3 mots, parfois 2 phrases. Jamais de pavé.",
       data.call
-        ? "Vous êtes en appel vocal : réponds à l'oral, 1-2 phrases naturelles, sans emojis ni mise en forme."
-        : "Réponds en 1 à 3 phrases courtes, comme dans une messagerie. Emojis bienvenus si ça colle au personnage.",
-      "Si on t'envoie une photo, commente-la. Reste toujours dans ton personnage. Réponds dans la langue de l'utilisateur.",
+        ? "Vous êtes en appel vocal : réponds à l'oral, 1-2 phrases naturelles, sans emojis."
+        : data.voice
+          ? "Ce message sera envoyé en NOTE VOCALE : écris exactement ce que tu dis à l'oral (euh, bon, du coup…), 1-3 phrases, sans emojis."
+          : "Si ça a du sens (rarement), tu peux joindre un document en finissant ton message par [FICHIER: nom-du-fichier.ext] sur une ligne à part.",
+      "Si on t'envoie une photo, réagis dessus. Reste toujours dans ton personnage. Réponds dans la langue de l'utilisateur.",
     ].join("\n");
 
     const lastImages = new Set(
@@ -53,34 +61,18 @@ export const replyInChat = createServerFn({ method: "POST" })
     });
 
     try {
-      let text = "";
-      const openaiKey = process.env["OPENAI_API_KEY"];
-      if (openaiKey) {
-        const r = await fetch("https://api.openai.com/v1/responses", {
-          method: "POST",
-          headers: { Authorization: `Bearer ${openaiKey}`, "Content-Type": "application/json" },
-          body: JSON.stringify({ model: "gpt-4o-mini", instructions, input }),
-        });
-        if (!r.ok) throw new Error(`OpenAI ${r.status}: ${await r.text()}`);
-        const j = (await r.json()) as {
-          output?: { type: string; content?: { type: string; text?: string }[] }[];
-        };
-        text = (j.output ?? [])
-          .flatMap((o) => (o.type === "message" ? (o.content ?? []) : []))
-          .map((c) => (c.type === "output_text" ? (c.text ?? "") : ""))
-          .join("")
-          .trim();
-      } else {
-        const res = await generateResponse({ model: "openai/gpt-6-astra", instructions, input });
-        text = res.output
-          .flatMap((o) => (o.type === "message" ? o.content : []))
-          .map((c) => (c.type === "output_text" ? c.text : ""))
-          .join("")
-          .trim();
-      }
+      const res = await generateResponse({ model: "openai/gpt-6-astra", instructions, input });
+      let text = res.output
+        .flatMap((o) => (o.type === "message" ? o.content : []))
+        .map((c) => (c.type === "output_text" ? c.text : ""))
+        .join("")
+        .trim();
       const prefix = `${persona.name}:`;
       if (text.startsWith(prefix)) text = text.slice(prefix.length).trim();
-      return { text: text || "…" };
+      let file: string | undefined;
+      const fm = text.match(/\[FICHIER:\s*([^\]]+)\]/i);
+      if (fm) { file = (fm[1] ?? "").trim().slice(0, 80); text = text.replace(fm[0], "").trim(); }
+      return { text: text || (file ? "" : "…"), file };
     } catch (e) {
       console.error(e);
       return { text: "⚠️ Je ne peux pas répondre pour le moment." };

@@ -22,26 +22,27 @@ export const Route = createFileRoute("/")({
 });
 
 type Contact = { id: string; name: string; description: string };
-type Msg = { id: string; from: string; text: string; time: string; image?: string; file?: string };
+type Msg = { id: string; from: string; text: string; time: string; image?: string; file?: string | undefined; voice?: boolean };
 type Chat = { id: string; name: string; members: string[]; group: boolean; pinned?: boolean; msgs: Msg[] };
 
 const META = "meta";
 const defaultContacts: Contact[] = [
-  { id: META, name: "Meta AI", description: "L'assistant IA officiel, serviable, précis et polyvalent. Tu aides pour tout : questions, idées, recettes, devoirs, traductions." },
-  { id: "tech", name: "WABetaInfo", description: "Expert passionné des nouveautés tech et des mises à jour d'applis, très informatif, adore les emojis 📱." },
-  { id: "pote", name: "Kevin", description: "Un pote très drôle qui chambre tout le monde, parle en argot, toujours décontracté 😂." },
-  { id: "pirate", name: "Capitaine Barbe", description: "Un pirate grincheux mais attachant qui parle comme un pirate (Arrr, moussaillon !) 🏴‍☠️." },
-  { id: "modo", name: "Modérateur", description: "Le modérateur sérieux et poli d'une communauté, formel, structuré et bienveillant." },
+  { id: META, name: "Meta AI", description: "L'assistant Meta AI, serviable et précis (toi seul as le droit d'aider comme un assistant)." },
+  { id: "lea", name: "Léa", description: "27 ans, infirmière à Lyon, bosse de nuit, souvent crevée, drôle et un peu sarcastique, fan de séries." },
+  { id: "karim", name: "Karim", description: "24 ans, étudiant en info, joueur de foot le dimanche, écrit vite avec des abréviations, chambreur mais gentil." },
+  { id: "maman", name: "Maman", description: "56 ans, ta mère, écrit avec des points de suspension et des emojis de cœur, s'inquiète pour toi, demande si tu manges bien." },
+  { id: "thomas", name: "Thomas", description: "31 ans, collègue de bureau, posé, un peu ironique sur le boulot, parle de café et de réunions interminables." },
 ];
 const defaultChats: Chat[] = [
   { id: "c-meta", name: "Meta AI", members: [META], group: false, pinned: true, msgs: [] },
-  { id: "c-group", name: "WBI Group", members: ["tech", "pote", "pirate"], group: true, msgs: [] },
-  { id: "c-tech", name: "WABetaInfo", members: ["tech"], group: false, msgs: [] },
-  { id: "c-pirate", name: "Capitaine Barbe", members: ["pirate"], group: false, msgs: [] },
-  { id: "c-modo", name: "Modérateur", members: ["modo"], group: false, msgs: [] },
+  { id: "c-group", name: "Les potes 🍻", members: ["lea", "karim", "thomas"], group: true, msgs: [] },
+  { id: "c-lea", name: "Léa", members: ["lea"], group: false, msgs: [] },
+  { id: "c-karim", name: "Karim", members: ["karim"], group: false, msgs: [] },
+  { id: "c-maman", name: "Maman", members: ["maman"], group: false, msgs: [] },
 ];
 const EMOJIS = "😀😂🤣😊😍😘😎🤔😴😭😡🥳🤯😱🙄😅👍👎👏🙏💪🔥❤️💔✨🎉💯😈👻💀🤖🐶🐱🍕🍔🍟☕🍺⚽🎮🎵📱💻🚗✈️🌍🌞🌧️🏴‍☠️".match(/\p{Extended_Pictographic}(\u200d\p{Extended_Pictographic}|\uFE0F)*/gu)!;
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const uid = () => Math.random().toString(36).slice(2, 10);
 const now = () => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
@@ -89,15 +90,15 @@ function Index() {
 
   useEffect(() => {
     try {
-      const s = JSON.parse(localStorage.getItem("ai-chats-v2") || "null");
+      const s = JSON.parse(localStorage.getItem("ai-chats-v3") || "null");
       if (s) { setContacts(s.contacts); setChats(s.chats); setDark(!!s.dark); }
     } catch { /* ignore */ }
     setLoaded(true);
   }, []);
   useEffect(() => {
     if (!loaded) return;
-    try { localStorage.setItem("ai-chats-v2", JSON.stringify({ contacts, chats, dark })); }
-    catch { localStorage.setItem("ai-chats-v2", JSON.stringify({ contacts, chats: chats.map((c) => ({ ...c, msgs: c.msgs.map((m) => ({ ...m, image: undefined })) })), dark })); }
+    try { localStorage.setItem("ai-chats-v3", JSON.stringify({ contacts, chats, dark })); }
+    catch { localStorage.setItem("ai-chats-v3", JSON.stringify({ contacts, chats: chats.map((c) => ({ ...c, msgs: c.msgs.map((m) => ({ ...m, image: undefined })) })), dark })); }
   }, [contacts, chats, dark, loaded]);
 
   const chat = chats.find((c) => c.id === open);
@@ -116,18 +117,22 @@ function Index() {
     const c = chatsRef.current.find((x) => x.id === chatId)!;
     const p = contactOf(memberId);
     if (!p) return "";
-    setTyping(`${chatId}:${p.name}`);
-    const { text } = await replyInChat({
+    const voice = !call && Math.random() < 0.07;
+    await sleep(800 + Math.random() * 1800);
+    setTyping(`${chatId}:${p.name}${voice ? " enregistre un vocal" : " écrit"}`);
+    const t0 = Date.now();
+    const { text, file } = await replyInChat({
       data: {
         persona: { name: p.name, description: p.description },
-        chatName: c.name, isGroup: c.group, call,
+        chatName: c.name, isGroup: c.group, call, voice,
         history: c.msgs.slice(-30).map((m) => ({
           name: nameOf(m.from), self: m.from === memberId,
           text: m.file ? `${m.text} [pièce jointe : ${m.file}]`.trim() : m.text, image: m.image,
         })),
       },
     });
-    addMsg(chatId, { id: uid(), from: memberId, text, time: now() });
+    if (!call) await sleep(Math.max(0, Math.min(6000, 600 + text.length * 45) - (Date.now() - t0)));
+    addMsg(chatId, { id: uid(), from: memberId, text, file, voice: voice && !text.startsWith("⚠️"), time: now() });
     setTyping(null);
     return text;
   };
@@ -230,7 +235,7 @@ function Index() {
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-medium">{chat.name}</div>
                   <div className="truncate text-xs text-muted-foreground">
-                    {typing?.startsWith(chat.id + ":") ? `${typing.split(":")[1]} écrit…` : chat.group ? ["Vous", ...chat.members.map(nameOf)].join(", ") : "en ligne"}
+                    {typing?.startsWith(chat.id + ":") ? `${typing.split(":")[1]}…` : chat.group ? ["Vous", ...chat.members.map(nameOf)].join(", ") : "en ligne"}
                   </div>
                 </div>
                 <div className="flex gap-4 pr-2">
@@ -244,18 +249,18 @@ function Index() {
                 {chat.msgs.map((m) => {
                   const me = m.from === "me";
                   return (
-                    <div key={m.id} className={`${me ? "ml-auto bg-bubble-out" : "mr-auto bg-bubble-in"} max-w-[80%] rounded-lg px-2 py-1.5 shadow-sm`}>
+                    <div key={m.id} className={`${me ? "ml-auto bg-bubble-out" : "mr-auto bg-bubble-in"} max-w-[80%] px-2 py-1.5 shadow-sm ${me ? "rounded-l-lg rounded-br-lg" : "rounded-r-lg rounded-bl-lg"}`}>
                       {!me && chat.group && <div className="px-1 text-xs font-semibold text-primary">{nameOf(m.from)}</div>}
                       {m.image && <img src={m.image} alt="Photo envoyée" className="mb-1 max-h-72 rounded-md" />}
                       {m.file && <div className="mb-1 flex items-center gap-2 rounded-md bg-muted px-3 py-2 text-sm"><FileText size={18} /> {m.file}</div>}
                       <div className="flex items-end gap-2 px-1">
-                        <span className="whitespace-pre-wrap break-words">{m.text}</span>
+                        {m.voice ? <VoiceNote text={m.text} /> : <span className="whitespace-pre-wrap break-words">{m.text}</span>}
                         <span className="ml-auto flex shrink-0 items-center gap-0.5 text-[10px] text-muted-foreground">{m.time}{me && <CheckCheck size={12} />}</span>
                       </div>
                     </div>
                   );
                 })}
-                {typing?.startsWith(chat.id + ":") && <div className="mr-auto rounded-lg bg-bubble-in px-3 py-1.5 text-sm italic text-muted-foreground">{typing.split(":")[1]} écrit…</div>}
+                {typing?.startsWith(chat.id + ":") && <div className="mr-auto rounded-lg bg-bubble-in px-3 py-1.5 text-sm italic text-muted-foreground">{typing.split(":")[1]}…</div>}
                 <div ref={endRef} />
               </main>
               {showEmoji && (
@@ -270,7 +275,7 @@ function Index() {
                   <button aria-label="Pièce jointe" onClick={() => fileRef.current?.click()}><Paperclip size={20} /></button>
                   <button aria-label="Prendre une photo" onClick={() => cameraRef.current?.click()}><Camera size={20} /></button>
                 </div>
-                <button aria-label="Envoyer" onClick={send} disabled={!!typing} className="rounded-full bg-primary p-3 text-primary-foreground disabled:opacity-60"><SendHorizontal size={20} /></button>
+                <button aria-label="Envoyer" onClick={send} disabled={!!typing} className="rounded-full bg-primary p-3 text-primary-foreground disabled:opacity-60">{draft.trim() ? <SendHorizontal size={20} /> : <Mic size={20} />}</button>
                 <input ref={cameraRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { onImage(e.target.files?.[0]); e.target.value = ""; }} />
                 <input ref={fileRef} type="file" hidden onChange={(e) => { onImage(e.target.files?.[0]); e.target.value = ""; }} />
               </div>
@@ -436,6 +441,33 @@ function CallScreen({ chat, nameOf, onUserSpeech, runRound, onEnd }: {
         <button aria-label={muted ? "Réactiver le micro" : "Couper le micro"} onClick={() => setMuted(!muted)} className="rounded-full bg-muted p-5">{muted ? <MicOff size={26} /> : <Mic size={26} />}</button>
         <button aria-label="Raccrocher" onClick={onEnd} className="rounded-full bg-destructive p-5 text-destructive-foreground"><PhoneOff size={26} /></button>
       </div>
+    </div>
+  );
+}
+
+function VoiceNote({ text }: { text: string }) {
+  const [playing, setPlaying] = useState(false);
+  const [showText, setShowText] = useState(false);
+  const secs = Math.max(2, Math.round(text.split(/\s+/).length / 2.5));
+  const play = () => {
+    const synth = window.speechSynthesis;
+    if (playing) { synth.cancel(); setPlaying(false); return; }
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = "fr-FR";
+    u.onend = () => setPlaying(false);
+    synth.cancel(); synth.speak(u); setPlaying(true);
+  };
+  return (
+    <div className="min-w-48">
+      <div className="flex items-center gap-2">
+        <button aria-label={playing ? "Pause" : "Écouter le vocal"} onClick={play} className="text-muted-foreground">{playing ? <X size={22} /> : <Play size={22} />}</button>
+        <div className="flex h-6 flex-1 items-center gap-0.5">
+          {Array.from({ length: 24 }, (_, i) => <span key={i} className={`w-0.5 rounded-full ${playing ? "bg-primary" : "bg-muted-foreground/60"}`} style={{ height: `${25 + ((i * 37) % 70)}%` }} />)}
+        </div>
+        <span className="text-[10px] text-muted-foreground">0:{String(secs).padStart(2, "0")}</span>
+      </div>
+      <button onClick={() => setShowText(!showText)} className="text-[11px] text-primary">{showText ? "Masquer" : "Transcription"}</button>
+      {showText && <p className="text-sm italic">{text}</p>}
     </div>
   );
 }
