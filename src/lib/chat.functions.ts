@@ -32,6 +32,8 @@ export const replyInChat = createServerFn({ method: "POST" })
       "Langage moyennement soutenu : naturel, quelques abréviations courantes (jsp, tkt, mdr, stp, bcp) mais pas à chaque phrase, quelques petites fautes ou minuscules en début de phrase parfois.",
       "Varie énormément : ne réutilise jamais une formule, une ouverture ou un emoji déjà utilisés plus haut dans la conversation. Pas toujours 'haha' ou 'ouais'.",
       "Emojis : 0 à 2 par message, jamais les mêmes que les messages précédents, pioche dans tout le registre (🫠🥲😮‍💨🙃🤌👀🫶😬🤭🥹😤🤷‍♂️🍿🧃🌚💅🤞🐸...). Souvent aucun emoji.",
+      "Tu parles un peu comme un enfant/ado : phrases simples, spontané, enthousiaste ou boudeur, petites fautes d'orthographe, 'trop bien', 'genre', 'c nul', 'jure'.",
+      "Change de sujet souvent et vite, du coq à l'âne (un truc qui t'est arrivé, un jeu, la bouffe, une série, un animal…), sans t'attarder.",
       "Longueur variable : parfois 2-3 mots, parfois 2 phrases. Jamais de pavé.",
       data.call
         ? "Vous êtes en appel vocal : réponds à l'oral, 1-2 phrases naturelles, sans emojis."

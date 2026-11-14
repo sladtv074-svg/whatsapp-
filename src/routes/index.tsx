@@ -166,8 +166,8 @@ function Index() {
 
   return (
     <div className={dark ? "dark" : ""}>
-      <div className="flex min-h-screen justify-center bg-muted">
-        <div className="relative flex h-screen w-full max-w-md flex-col overflow-hidden bg-background text-foreground shadow-xl">
+      <div className="flex min-h-dvh w-full bg-background">
+        <div className="relative flex h-dvh w-full flex-col overflow-hidden bg-background text-foreground">
           {!chat ? (
             <>
               <header className="flex items-center justify-between px-4 py-3">
@@ -239,13 +239,12 @@ function Index() {
                   </div>
                 </div>
                 <div className="flex gap-4 pr-2">
-                  {chat.group && <button aria-label="Laisser les IA discuter" title="Laisser les IA discuter entre elles" disabled={!!typing} onClick={() => runRound(chat.id)} className="disabled:opacity-40"><Play size={20} /></button>}
                   <button aria-label="Appel vocal" onClick={() => setCallChat(chat.id)}><Phone size={20} /></button>
                 </div>
               </header>
               <main className="flex flex-1 flex-col gap-2 overflow-y-auto bg-wallpaper p-3">
                 <span className="mx-auto rounded-md bg-pill px-2 py-1 text-xs">Aujourd'hui</span>
-                {chat.group && <span className="mx-auto rounded-md bg-pill px-2 py-1 text-center text-xs">Groupe avec {chat.members.map(nameOf).join(", ")}. Appuie sur ▶ pour qu'elles discutent entre elles.</span>}
+                {chat.group && <span className="mx-auto rounded-md bg-pill px-2 py-1 text-center text-xs">Groupe avec {chat.members.map(nameOf).join(", ")}.</span>}
                 {chat.msgs.map((m) => {
                   const me = m.from === "me";
                   return (
@@ -376,9 +375,9 @@ function CallScreen({ chat, nameOf, onUserSpeech, runRound, onEnd }: {
       const u = new SpeechSynthesisUtterance(text.replace(/\p{Extended_Pictographic}/gu, ""));
       u.lang = "fr-FR";
       let h = 0; for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) % 997;
-      const voices = speechSynthesis.getVoices().filter((v) => v.lang.startsWith("fr"));
-      u.voice = voices[h % voices.length] ?? null;
-      u.pitch = 0.6 + (h % 9) / 10; u.rate = 0.95 + (h % 3) / 10;
+      const voices = frVoices();
+      u.voice = voices[h % Math.max(1, voices.length)] ?? null;
+      u.pitch = 0.92 + (h % 5) / 25; u.rate = 1 + (h % 3) / 20;
       u.onend = () => resolve(); u.onerror = () => resolve();
       speechSynthesis.speak(u);
     });
@@ -445,6 +444,12 @@ function CallScreen({ chat, nameOf, onUserSpeech, runRound, onEnd }: {
   );
 }
 
+function frVoices() {
+  const all = window.speechSynthesis.getVoices().filter((v) => v.lang.startsWith("fr"));
+  const score = (v: SpeechSynthesisVoice) => (/natural|neural|online|premium|enhanced/i.test(v.name) ? 3 : 0) + (/google/i.test(v.name) ? 2 : 0) + (v.localService ? 0 : 1);
+  return [...all].sort((a, b) => score(b) - score(a));
+}
+
 function VoiceNote({ text }: { text: string }) {
   const [playing, setPlaying] = useState(false);
   const [showText, setShowText] = useState(false);
@@ -452,8 +457,9 @@ function VoiceNote({ text }: { text: string }) {
   const play = () => {
     const synth = window.speechSynthesis;
     if (playing) { synth.cancel(); setPlaying(false); return; }
-    const u = new SpeechSynthesisUtterance(text);
+    const u = new SpeechSynthesisUtterance(text.replace(/\p{Extended_Pictographic}/gu, ""));
     u.lang = "fr-FR";
+    u.voice = frVoices()[0] ?? null; u.rate = 1.03;
     u.onend = () => setPlaying(false);
     synth.cancel(); synth.speak(u); setPlaying(true);
   };
