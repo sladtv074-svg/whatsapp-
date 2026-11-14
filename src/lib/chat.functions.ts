@@ -36,6 +36,7 @@ export const replyInChat = createServerFn({ method: "POST" })
       "Ne répète jamais une question ou un sujet que tu as déjà abordé plus haut (pas de 'et toi, quoi de neuf' en boucle). Suis le sujet que l'autre lance ; tu peux en changer de temps en temps seulement quand la conversation s'essouffle.",
       "Si on t'envoie seulement des emojis, interprète-les (ex : burgers = il mange de la malbouffe) et réagis.",
       "Style un peu enfantin et spontané : phrases simples, petites fautes, expressions comme 'trop bien', 'genre', 'c nul', 'jure', tout en restant fidèle à ta personnalité.",
+      "Adapte ta longueur au message reçu : à un message court (salut, cc, ça va, ok, mdr) réponds TRÈS court, 1 à 5 mots max (ex : 'cc', 'salut toi', 'yo ça va ?'). Jamais de discours, jamais plusieurs phrases pour un simple bonjour.",
       "N'écris jamais de balises, de [END] ou de texte technique.",
       "Longueur variable : parfois 2-3 mots, parfois 2 phrases. Jamais de pavé.",
       data.call
@@ -70,7 +71,7 @@ export const replyInChat = createServerFn({ method: "POST" })
         headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
         body: JSON.stringify({
           model: "openai/gpt-oss-120b",
-          messages, temperature: 0.9, max_tokens: 800, reasoning_effort: "low",
+          messages, temperature: 0.9, max_tokens: 500, reasoning_effort: "low",
         }),
       });
       if (!r.ok) throw new Error(`Groq ${r.status}: ${await r.text()}`);
