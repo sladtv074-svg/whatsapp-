@@ -22,7 +22,6 @@ const Input = z.object({
 export const replyInChat = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => Input.parse(d))
   .handler(async ({ data }) => {
-    const { generateResponse } = await import("@lovable.dev/ai-gateway");
     const { persona } = data;
     const instructions = [
       `Tu es "${persona.name}", une vraie personne qui écrit sur WhatsApp. Qui tu es : ${persona.description}`,
@@ -45,28 +44,33 @@ export const replyInChat = createServerFn({ method: "POST" })
     const lastImages = new Set(
       data.history.map((m, i) => (m.image ? i : -1)).filter((i) => i >= 0).slice(-2),
     );
-    const input = data.history.map((m, i) => {
-      if (m.self) return { role: "assistant" as const, content: m.text || "…" };
+    let hasImage = false; void hasImage;
+    const messages: unknown[] = [{ role: "system", content: instructions }];
+    data.history.forEach((m, i) => {
+      if (m.self) { messages.push({ role: "assistant", content: m.text || "…" }); return; }
       const text = data.isGroup ? `${m.name}: ${m.text}` : m.text;
       if (m.image && lastImages.has(i)) {
-        return {
-          role: "user" as const,
-          content: [
-            { type: "input_text" as const, text: text || `${m.name} a envoyé une photo` },
-            { type: "input_image" as const, image_url: m.image, detail: "low" as const },
-          ],
-        };
+        hasImage = true;
+        messages.push({ role: "user", content: `${text} [${m.name} a envoyé une photo]` });
+        return;
       }
-      return { role: "user" as const, content: text || "…" };
+      messages.push({ role: "user", content: text || "…" });
     });
 
     try {
-      const res = await generateResponse({ model: "openai/gpt-6-astra", instructions, input });
-      let text = res.output
-        .flatMap((o) => (o.type === "message" ? o.content : []))
-        .map((c) => (c.type === "output_text" ? c.text : ""))
-        .join("")
-        .trim();
+      const key = process.env["GROQ_API_KEY"];
+      if (!key) throw new Error("GROQ_API_KEY missing");
+      const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: "openai/gpt-oss-120b",
+          messages, temperature: 1, max_tokens: 800, reasoning_effort: "low",
+        }),
+      });
+      if (!r.ok) throw new Error(`Groq ${r.status}: ${await r.text()}`);
+      const j = (await r.json()) as { choices?: { message?: { content?: string } }[] };
+      let text = (j.choices?.[0]?.message?.content ?? "").trim();
       const prefix = `${persona.name}:`;
       if (text.startsWith(prefix)) text = text.slice(prefix.length).trim();
       let file: string | undefined;
