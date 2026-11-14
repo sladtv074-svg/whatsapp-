@@ -32,8 +32,11 @@ export const replyInChat = createServerFn({ method: "POST" })
       "Langage moyennement soutenu : naturel, quelques abréviations courantes (jsp, tkt, mdr, stp, bcp) mais pas à chaque phrase, quelques petites fautes ou minuscules en début de phrase parfois.",
       "Varie énormément : ne réutilise jamais une formule, une ouverture ou un emoji déjà utilisés plus haut dans la conversation. Pas toujours 'haha' ou 'ouais'.",
       "Emojis : 0 à 2 par message, jamais les mêmes que les messages précédents, pioche dans tout le registre (🫠🥲😮‍💨🙃🤌👀🫶😬🤭🥹😤🤷‍♂️🍿🧃🌚💅🤞🐸...). Souvent aucun emoji.",
-      "Tu parles un peu comme un enfant/ado : phrases simples, spontané, enthousiaste ou boudeur, petites fautes d'orthographe, 'trop bien', 'genre', 'c nul', 'jure'.",
-      "Change de sujet souvent et vite, du coq à l'âne (un truc qui t'est arrivé, un jeu, la bouffe, une série, un animal…), sans t'attarder.",
+      "PRIORITÉ ABSOLUE : réagis d'abord au DERNIER message reçu, avec une vraie émotion cohérente avec ta personnalité (vexé si on t'insulte, choqué/fâché/déçu si mauvaise note, content si bonne nouvelle, curieux si question…). Ne l'ignore jamais et ne réponds jamais à côté.",
+      "Ne répète jamais une question ou un sujet que tu as déjà abordé plus haut (pas de 'et toi, quoi de neuf' en boucle). Suis le sujet que l'autre lance ; tu peux en changer de temps en temps seulement quand la conversation s'essouffle.",
+      "Si on t'envoie seulement des emojis, interprète-les (ex : burgers = il mange de la malbouffe) et réagis.",
+      "Style un peu enfantin et spontané : phrases simples, petites fautes, expressions comme 'trop bien', 'genre', 'c nul', 'jure', tout en restant fidèle à ta personnalité.",
+      "N'écris jamais de balises, de [END] ou de texte technique.",
       "Longueur variable : parfois 2-3 mots, parfois 2 phrases. Jamais de pavé.",
       data.call
         ? "Vous êtes en appel vocal : réponds à l'oral, 1-2 phrases naturelles, sans emojis."
@@ -67,12 +70,12 @@ export const replyInChat = createServerFn({ method: "POST" })
         headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
         body: JSON.stringify({
           model: "openai/gpt-oss-120b",
-          messages, temperature: 1, max_tokens: 800, reasoning_effort: "low",
+          messages, temperature: 0.9, max_tokens: 800, reasoning_effort: "low",
         }),
       });
       if (!r.ok) throw new Error(`Groq ${r.status}: ${await r.text()}`);
       const j = (await r.json()) as { choices?: { message?: { content?: string } }[] };
-      let text = (j.choices?.[0]?.message?.content ?? "").trim();
+      let text = (j.choices?.[0]?.message?.content ?? "").replace(/\[\s*END\s*\]/gi, "").trim();
       const prefix = `${persona.name}:`;
       if (text.startsWith(prefix)) text = text.slice(prefix.length).trim();
       let file: string | undefined;
