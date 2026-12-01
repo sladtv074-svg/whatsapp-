@@ -1,8 +1,9 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { buildChatInstructions } from "@/lib/chat-prompt";
 
 const Input = z.object({
-  persona: z.object({ name: z.string().max(80), description: z.string().max(2000) }),
+  persona: z.object({ name: z.string().max(80), description: z.string().max(2000), specialty: z.string().max(160).optional() }),
   chatName: z.string().max(80),
   isGroup: z.boolean(),
   call: z.boolean().optional(),
@@ -23,22 +24,7 @@ export const replyInChat = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => Input.parse(d))
   .handler(async ({ data }) => {
     const { persona } = data;
-    const instructions = [
-      `Tu es ${persona.name}. ${persona.description}`,
-      data.isGroup
-        ? `Tu es dans le groupe WhatsApp "${data.chatName}". Les messages des autres commencent par leur nom. N'écris pas ton nom au début.`
-        : `Tu discutes en privé sur WhatsApp avec quelqu'un que tu connais.`,
-      "Réponds comme un humain normal par SMS, en français simple et un peu familier.",
-      "Ta réponse doit répondre LOGIQUEMENT au dernier message. Relis-le avant de répondre. Ne dis jamais un truc sans rapport.",
-      "Exemples : 'Salut' -> 'coucou ça va ?' | 'G eu 2/20' -> 'quoi ?? 2/20 mais t'as pas révisé ou quoi' | 'ta bouffe pue' -> 'bah merci c'est gentil 🙄'.",
-      "Message court reçu = réponse courte (1 à 6 mots). Sinon 1 ou 2 phrases max.",
-      "0 ou 1 emoji, pas toujours le même. Pas de question à chaque fois. Ne répète pas ce que tu as déjà dit.",
-      data.call
-        ? "Appel vocal : 1 phrase parlée, sans emoji."
-        : data.voice
-          ? "Note vocale : écris comme tu parles, 1-2 phrases, sans emoji."
-          : "",
-    ].join("\n");
+    const instructions = buildChatInstructions(data);
 
     const lastImages = new Set(
       data.history.map((m, i) => (m.image ? i : -1)).filter((i) => i >= 0).slice(-2),
@@ -64,7 +50,7 @@ export const replyInChat = createServerFn({ method: "POST" })
         headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
         body: JSON.stringify({
           model: "openai/gpt-oss-120b",
-          messages, temperature: 0.9, max_tokens: 500, reasoning_effort: "low",
+          messages, temperature: 0.45, max_tokens: 800, reasoning_effort: "medium",
         }),
       });
       if (!r.ok) throw new Error(`Groq ${r.status}: ${await r.text()}`);

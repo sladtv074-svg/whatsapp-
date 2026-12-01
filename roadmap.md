@@ -1,0 +1,4 @@
+- [x] Commencer sans contacts prédéfinis et retirer « Dis bonjour ».
+- [x] Ajouter et modifier les photos et spécialités des contacts.
+- [x] Supprimer un contact avec confirmation et nettoyer ses conversations.
+- [x] Adapter les consignes IA aux questions et vérifier le parcours dans l’app.
